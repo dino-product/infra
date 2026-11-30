@@ -1,6 +1,8 @@
 #!/bin/bash
-# Parameter Store에 앱 비밀 값 20개를 한 번에 넣는다 (8-1)
-# 사용법: AWS_PROFILE=orbit-admin bash scripts/put-params.sh dev   (DB 암호는 실행 중에 묻는다)
+# Parameter Store에 앱 비밀 값 19개를 한 번에 넣는다 (8-1)
+# 사용법: AWS_PROFILE=orbit-admin SUPABASE_REF=<프로젝트 ref> bash scripts/put-params.sh dev
+#   - DB는 Supabase(2026-11-30 RDS에서 옮김). 프로젝트 ref는 대시보드 주소 supabase.com/dashboard/project/<ref>에 있다
+#   - 앱 DB 역할 orbit_<env>와 그 암호(DATABASE_PASSWORD)는 scripts/db-users.sh가 만든다
 #   - 이미 있는 이름은 건너뛴다 → 다시 실행해도 기존 값(특히 암호화 키)을 덮어쓰지 않는다
 #   - 값을 바꿀 때: aws ssm put-parameter --name /orbit/dev/<이름> --type SecureString --value '…' --overwrite
 #   - 카카오 · Apple · 도메인 값은 임시 값으로 넣는다. 앱이 시작할 때 형식만 검사하므로 뜨는 데는 문제없고, 10단계에서 고친다
@@ -12,12 +14,10 @@ ENV=${1:?"dev 또는 prod를 인자로 주세요"}
 [[ $ENV == dev || $ENV == prod ]] || { echo "ENV는 dev 또는 prod" >&2; exit 1; }
 REGION=ap-northeast-2
 
-RDS_ENDPOINT=$(aws rds describe-db-instances --region "$REGION" --db-instance-identifier orbit \
-  --query 'DBInstances[0].Endpoint.Address' --output text)
-# DB_PASSWORD 환경 변수로 넘기면 묻지 않는다 (예: DB_PASSWORD=$DBPW bash scripts/put-params.sh dev)
-DB_PASSWORD=${DB_PASSWORD:-}
-[[ -n $DB_PASSWORD ]] || { read -rsp "orbit_${ENV} DB 사용자 암호 (5-3에서 만든 것): " DB_PASSWORD; echo; }
-[[ -n $DB_PASSWORD ]] || { echo "암호가 비었습니다" >&2; exit 1; }
+SUPABASE_REF=${SUPABASE_REF:?"Supabase 프로젝트 ref를 SUPABASE_REF로 주세요"}
+# 세션 풀러(5432): VPC에 IPv6가 없어 직접 연결(db.<ref>.supabase.co, IPv6 전용)은 못 쓴다
+#   트랜잭션 풀러(6543)는 서버 측 prepared statement · 세션 설정이 연결마다 섞여 JPA · Flyway에 안 맞는다
+DB_HOST=${DB_HOST:-aws-1-ap-northeast-2.pooler.supabase.com}
 
 put() {
   local name="/orbit/${ENV}/$1"
@@ -29,9 +29,8 @@ put() {
   echo "ok   $1"
 }
 
-put DATABASE_URL "jdbc:postgresql://${RDS_ENDPOINT}:5432/orbit_${ENV}?sslmode=require"
-put DATABASE_USERNAME "orbit_${ENV}"
-put DATABASE_PASSWORD "$DB_PASSWORD"
+put DATABASE_URL "jdbc:postgresql://${DB_HOST}:5432/postgres?sslmode=require"
+put DATABASE_USERNAME "orbit_${ENV}.${SUPABASE_REF}"   # 풀러는 <역할>.<프로젝트 ref>로 프로젝트를 고른다
 put AUTH_JWT_SECRET "$(openssl rand -base64 48)"                      # 32바이트 이상
 put APPLE_REFRESH_TOKEN_ENCRYPTION_KEY "$(openssl rand -base64 32)"   # base64 32바이트. 바꾸면 저장된 토큰을 못 읽는다
 
@@ -57,4 +56,4 @@ put CORS_ALLOWED_ORIGIN_PATTERNS "http://localhost:3000,http://localhost:5173"
 echo
 aws ssm get-parameters-by-path --region "$REGION" --path "/orbit/${ENV}" \
   --query 'Parameters[].Name' --output text | wc -w \
-  | xargs echo "/orbit/${ENV} 파라미터 수 (이 스크립트 15개 + terraform 소유 값 · SLACK_WEBHOOK_URL까지 함께 센다):"
+  | xargs echo "/orbit/${ENV} 파라미터 수 (이 스크립트 19개 + db-users.sh · terraform 소유 값 · SLACK_WEBHOOK_URL까지 함께 센다):"

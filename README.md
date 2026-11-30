@@ -4,7 +4,7 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 
 > **EC2 한 대 위 k3s 단일 노드에 dev를 띄우고, 관측은 Grafana Cloud, 배포는 Argo CD에 맡긴다.**
 >
-> - **요청**: CloudFront(TLS) → 노드(Traefik) → orbit-server → RDS · Redis
+> - **요청**: CloudFront(TLS) → 노드(Traefik) → orbit-server → Supabase(PostgreSQL) · Redis
 > - **배포**: develop 머지 → 이미지 ECR push → 이 레포에 태그 커밋 → Argo CD 자동 동기화
 > - **관측**: Alloy가 지표 · 로그를 Grafana Cloud로 보내고, 알림은 Slack으로
 > - **비용**: dev 월 약 $61. prod는 아직 없음
@@ -15,7 +15,8 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 
 | 영역 | 사용 |
 | --- | --- |
-| 클라우드 | AWS 서울 리전: EC2 (Graviton t4g), RDS PostgreSQL 16, CloudFront, Route 53, ECR, S3, Parameter Store, IAM Identity Center |
+| 클라우드 | AWS 서울 리전: EC2 (Graviton t4g), CloudFront, Route 53, ECR, S3, Parameter Store, IAM Identity Center |
+| DB | Supabase PostgreSQL 17 (서울 리전, 무료 Nano). 세션 풀러로 접속 |
 | 오케스트레이션 | k3s (단일 노드), Helm |
 | 배포 | GitHub Actions (OIDC), Argo CD (App of Apps) |
 | 비밀 값 | Parameter Store + External Secrets Operator |
@@ -37,7 +38,7 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 2. **CloudFront**: TLS 종료, 캐시 없음, 원본 확인용 헤더를 붙여 노드로
 3. **노드 보안 그룹**: CloudFront에서 오는 요청만 받는다
 4. **Traefik**: Host와 원본 헤더를 확인하고 라우팅
-5. **orbit-server**: 인증 확인 → Redis → RDS. 진행 보드는 캐시 전용 Redis(`redis-cache`, allkeys-lru)를 먼저 보고, 없으면 RDS에서 만든다
+5. **orbit-server**: 인증 확인 → Redis → DB(Supabase). 진행 보드는 캐시 전용 Redis(`redis-cache`, allkeys-lru)를 먼저 보고, 없으면 DB에서 만든다
 
 </details>
 
@@ -111,7 +112,7 @@ scripts/           k3s · Argo CD 설치, 공개 라우트 적용, 비밀 값 �
 | --- | --- | --- |
 | 컴퓨팅 | EC2 한 대(t4g.medium) 위 k3s 단일 노드 | EKS (컨트롤 플레인만 월 약 $73), ECS Fargate (Kubernetes 직접 운영 학습 목표와 안 맞음), EC2 + Compose (자동 복구 · 선언적 관리 약함) |
 | 진입점 | CloudFront + 탄력적 IP + Traefik | ALB (고정비 월 약 $20), 노드 직접 공개 (TLS · 엣지 보호 없음) |
-| DB | RDS db.t4g.micro 한 대에 dev · prod DB를 분리 | 클러스터 안 PostgreSQL (백업 직접 운영), 환경별 RDS (비용 2배) |
+| DB | Supabase 무료 프로젝트 (PostgreSQL 17). 세션 풀러(IPv4, 5432)로 접속하고, dev 노드 IP에서 오는 접속만 받는다. Data API는 끈다 (2026-11-30 RDS에서 옮김) | RDS db.t4g.micro (월 약 $21, 2026-11-30까지 사용), 클러스터 안 PostgreSQL (백업 직접 운영). Supabase 직접 연결은 IPv6 전용이라 VPC(IPv4)에서 못 쓰고, 트랜잭션 풀러(6543)는 JPA · Flyway의 세션 상태와 안 맞는다 |
 | 관측 | Grafana Cloud 무료 + Alloy + exporter 2개 | 클러스터 안 Prometheus · Grafana · Loki (노드 메모리 약 1.2GiB), 모니터링 전용 노드 (월 $15), CloudWatch (수집량 과금, 월 약 $190 추정). kube-prometheus-stack 차트는 CRD 10개 · 렌더링 부담이 커서 exporter만 따로 설치 (2026-10-28) |
 | 배포 | Argo CD (pull) + CI가 이 레포에 태그 커밋 | Actions → SSM → helm (클러스터가 Git과 어긋나도 모름), Argo CD Image Updater (Pod 추가, 배포 이력이 Git에 안 남음) |
 
@@ -141,7 +142,7 @@ dev 기준, 서울 리전 온디맨드 월 730시간.
 
 - 장기 액세스 키가 없다. 사람은 SSO, GitHub Actions는 OIDC, 노드는 인스턴스 역할
 - 노드에 SSH를 열지 않는다. 접속은 SSM Session Manager로만
-- 노드는 CloudFront를 거친 요청만 받는다. DB는 프라이빗 서브넷에 있다
+- 노드는 CloudFront를 거친 요청만 받는다. DB(Supabase)는 dev 노드 IP에서 오는 접속만 받고, 사람은 SSM 포트 포워딩으로 노드를 거쳐 들어간다
 - 비밀 값은 Parameter Store에만 두고, Git에는 이름만 둔다
 - 이미지 태그는 커밋 SHA로 고정하고 덮어쓸 수 없다
 - 사진은 클라이언트가 서명 URL로 S3에 바로 올린다. 앱 권한에 객체 삭제가 없다
