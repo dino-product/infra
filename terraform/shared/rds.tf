@@ -30,7 +30,7 @@ resource "aws_db_instance" "main" {
   backup_window               = "17:00-17:30"
   maintenance_window          = "sun:18:00-sun:19:00"
   auto_minor_version_upgrade  = true
-  deletion_protection         = true
+  deletion_protection         = false # 2026-11-30 dev DB를 Supabase로 옮겨 삭제한다 (다음 커밋에서 리소스 제거)
   skip_final_snapshot         = false
   final_snapshot_identifier   = "orbit-final"
 }
