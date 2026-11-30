@@ -14,15 +14,6 @@ output "public_ip" {
   value = module.node.public_ip
 }
 
-resource "aws_vpc_security_group_ingress_rule" "rds_from_dev" {
-  security_group_id            = local.shared.rds_sg_id
-  referenced_security_group_id = module.node.sg_id
-  ip_protocol                  = "tcp"
-  from_port                    = 5432
-  to_port                      = 5432
-  description                  = "dev node"
-}
-
 # k3s etcd 스냅샷 → s3://orbit-etcd-<ACCOUNT_ID>/dev/ 만 읽고 쓰기
 resource "aws_iam_role_policy" "etcd_snapshot" {
   name = "etcd-snapshot"

@@ -7,7 +7,7 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 > - **요청**: CloudFront(TLS) → 노드(Traefik) → orbit-server → Supabase(PostgreSQL) · Redis
 > - **배포**: develop 머지 → 이미지 ECR push → 이 레포에 태그 커밋 → Argo CD 자동 동기화
 > - **관측**: Alloy가 지표 · 로그를 Grafana Cloud로 보내고, 알림은 Slack으로
-> - **비용**: dev 월 약 $61. prod는 아직 없음
+> - **비용**: dev 월 약 $39. prod는 아직 없음
 
 접속 방법 · 권한 · 운영 절차 · 알림 대응은 팀 내부 문서에 있다.
 
@@ -87,7 +87,7 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 
 ```text
 terraform/
-  shared/          계정 공통: VPC · RDS · ECR · DNS · 인증서 · SSO · Grafana Cloud
+  shared/          계정 공통: VPC · ECR · DNS · 인증서 · SSO · Grafana Cloud
   envs/dev/        dev 노드 · CloudFront · IAM · Argo CD 비밀 값 · 사무실 웹(web.tf)
   envs/prod/       prod 준비 코드 (노드 · 클러스터 없음) · 사무실 웹(web.tf, 배포는 꺼 둠)
   modules/node/    EC2 노드 모듈
@@ -127,10 +127,10 @@ dev 기준, 서울 리전 온디맨드 월 730시간.
 | EC2 | t4g.medium · 2 vCPU · 4GiB | $30.4 |
 | EBS | gp3 40GB | $3.6 |
 | 공인 IPv4 | 1개 | $3.6 |
-| RDS | db.t4g.micro · gp3 20GB · 백업 7일 | $20.9 |
-| 기타 | Route 53 · Secrets Manager · ECR · S3 | 약 $1.3 |
+| DB (Supabase) | 무료 플랜 · Nano · PostgreSQL 17 | $0 |
+| 기타 | Route 53 · ECR · S3 | 약 $0.9 |
 | CloudFront · Grafana Cloud | 무료 범위 | $0 |
-| **합계** | | **약 $61** |
+| **합계** | | **약 $39** |
 
 노드 메모리 (3.8GiB, 2026-10-28 실측): k3s server 약 1.3GB, 앱 약 430Mi(부하 때 768Mi 한도까지), Argo CD 약 520Mi(컨트롤러 414Mi), Alloy 약 115Mi, 나머지 시스템 Pod 약 300Mi. 여유 약 19%.
 
