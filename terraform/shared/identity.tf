@@ -21,19 +21,23 @@ locals {
     "SWAGGER_PASSWORD", "MEDIA_*", "GRAFANA_CLOUD_*",
   ]
   dev_param_arn = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/orbit/dev"
+
+  # dev DB(Supabase) 세션 풀러. 서울 리전 공용 주소이고, 어느 프로젝트로 갈지는 DB 사용자 이름(<역할>.<프로젝트 ref>)이 정한다
+  # Supabase는 dev 노드 탄력적 IP에서 오는 접속만 받는다 (Supabase 대시보드 Network Restrictions) → 사람은 노드를 거쳐 들어간다
+  supabase_pooler_host = "aws-1-ap-northeast-2.pooler.supabase.com"
 }
 
 resource "aws_identitystore_group" "developers" {
   identity_store_id = local.identity_store_id
   display_name      = "Developers"
-  description       = "Orbit 팀원(개발자): 콘솔 조회 + dev 파라미터 읽기/쓰기 + dev RDS 포트 포워딩"
+  description       = "Orbit 팀원(개발자): 콘솔 조회 + dev 파라미터 읽기/쓰기 + dev DB 포트 포워딩"
 }
 
 resource "aws_ssoadmin_permission_set" "dev_developer" {
   instance_arn = local.sso_instance_arn
   name         = "OrbitDevDeveloper"
   # 권한 세트 설명은 Latin-1 문자만 받는다 (한글 X)
-  description      = "Orbit dev developer: view-only console, /orbit/dev params rw, dev RDS port forwarding only"
+  description      = "Orbit dev developer: view-only console, /orbit/dev params rw, dev DB port forwarding only"
   session_duration = "PT8H"
 }
 
@@ -94,12 +98,12 @@ resource "aws_ssoadmin_permission_set_inline_policy" "dev_developer" {
         }
       },
       {
-        # 허용 문서는 dev RDS 고정 포트 포워딩 하나뿐 (셸 X, 범용 포워딩 X). 문서엔 태그가 없어 노드 태그 조건과 문을 나눈다
+        # 허용 문서는 dev DB 고정 포트 포워딩 하나뿐 (셸 X, 범용 포워딩 X). 문서엔 태그가 없어 노드 태그 조건과 문을 나눈다
         # 범용 문서(AWS-StartPortForwardingSession*)는 목적지를 마음대로 정할 수 있어 노드 localhost · IMDS까지 닿을 수 있다
-        Sid      = "StartSessionDevRdsOnly"
+        Sid      = "StartSessionDevDbOnly"
         Effect   = "Allow"
         Action   = "ssm:StartSession"
-        Resource = aws_ssm_document.dev_rds_port_forward.arn
+        Resource = aws_ssm_document.dev_db_port_forward.arn
         Condition = {
           BoolIfExists = { "ssm:SessionDocumentAccessCheck" = "true" }
         }
@@ -168,15 +172,17 @@ resource "aws_ssoadmin_permission_set_inline_policy" "dev_developer" {
   })
 }
 
-# 팀원용 포트 포워딩 문서: 목적지를 dev RDS:5432로 고정한다 (로컬 포트만 바꿀 수 있음)
-# 사용: aws ssm start-session --target <dev 노드 ID> --document-name Orbit-DevRdsPortForward
-resource "aws_ssm_document" "dev_rds_port_forward" {
-  name            = "Orbit-DevRdsPortForward"
+# 팀원용 포트 포워딩 문서: 목적지를 dev DB(Supabase 세션 풀러):5432로 고정한다 (로컬 포트만 바꿀 수 있음)
+# 사용: aws ssm start-session --target <dev 노드 ID> --document-name Orbit-DevDbPortForward
+#   → psql "host=127.0.0.1 port=15432 dbname=postgres sslmode=require user=orbit_dev_ro.<프로젝트 ref>"
+# 2026-11-30 RDS → Supabase 전환 때 이름을 Orbit-DevRdsPortForward에서 바꿨다 (이름이 바뀌면 문서는 새로 만들어진다)
+resource "aws_ssm_document" "dev_db_port_forward" {
+  name            = "Orbit-DevDbPortForward"
   document_type   = "Session"
   document_format = "JSON"
   content = jsonencode({
     schemaVersion = "1.0"
-    description   = "Port forward to the Orbit dev RDS (PostgreSQL 5432) through the dev node"
+    description   = "Port forward to the Orbit dev DB (Supabase pooler, PostgreSQL 5432) through the dev node"
     sessionType   = "Port"
     parameters = {
       localPortNumber = {
@@ -188,7 +194,7 @@ resource "aws_ssm_document" "dev_rds_port_forward" {
     }
     properties = {
       type            = "LocalPortForwarding"
-      host            = aws_db_instance.main.address
+      host            = local.supabase_pooler_host
       portNumber      = "5432"
       localPortNumber = "{{ localPortNumber }}"
     }
