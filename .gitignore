@@ -7,5 +7,7 @@ crash.log
 # 로컬 설정 · 자격 증명
 .idea/
 *.tfvars
+# runtime 선택만 적는 파일은 커밋한다. 비밀 값을 넣지 않는다
+!terraform/envs/*/terraform.tfvars
 *.pem
 kubeconfig*

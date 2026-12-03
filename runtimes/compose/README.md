@@ -83,3 +83,15 @@ sudo systemctl stop orbit-sync.timer        # 자동 배포 잠시 멈추기 (�
 kubelet · etcd 지표도 없다.
 
 node-exporter는 호스트 네트워크(`:9100`)를 쓰고 Alloy가 `host.docker.internal`(host-gateway)로 긁는다. 노드 보안 그룹이 80만 받으므로 밖에서는 닿지 않는다. **보안 그룹에 포트를 더 열 때 9100이 포함되지 않게 한다.** Docker 가상 인터페이스(`veth` · `br-` · `docker0`)의 네트워크 지표는 보내지 않는다.
+
+## k3s에서 넘어오기
+
+선행: 이 폴더가 main에 있어야 한다(새 노드가 main을 clone한다). `/orbit/dev/SLACK_WEBHOOK_URL`이 있어야 배포 알림이 온다.
+
+1. Grafana Cloud에서 "orbit-server 다운"에 사일런스를 건다
+2. `terraform/envs/dev/terraform.tfvars`를 `runtime = "compose"`로 바꿔 main에 올리고 `terraform plan`을 확인한다. 기대: 인스턴스 · 탄력적 IP 연결 교체, Argo CD CloudFront · `argocd.dev` 레코드 · etcd 스냅샷 정책 삭제. **탄력적 IP(`aws_eip.node`)가 삭제 · 교체 대상이면 멈춘다**
+3. `terraform apply`. 기존 노드와 디스크(Redis의 로그인 상태, k3s etcd)는 사라진다
+4. 새 노드에서 `/var/log/cloud-init-output.log`, `journalctl -u orbit-sync -f`. 첫 배포가 healthy가 되면 Slack에 알림이 온다
+5. `https://dev-api.orbi-t.com` 응답, Swagger 인증, Grafana의 지표 · 로그(`cluster="orbit-dev"`)를 확인하고 사일런스를 해제한다
+
+되돌리기는 [k3s README](../k3s/README.md#compose에서-k3s로-되돌리기).

@@ -1,6 +1,14 @@
+# dev 노드에서 앱을 띄우는 방식. 값은 terraform.tfvars. 바꾸면 노드가 교체되고 runtime-k3s.tf의 리소스가 켜지거나 꺼진다
+#   절차: runtimes/compose/README.md (compose로) · runtimes/k3s/README.md (k3s로)
+variable "runtime" {
+  type    = string
+  default = "k3s"
+}
+
 module "node" {
   source     = "../../modules/node"
   env        = "dev"
+  runtime    = var.runtime
   private_ip = "10.10.0.10"
   subnet_id  = local.shared.public_subnet_id
   vpc_id     = local.shared.vpc_id
@@ -10,34 +18,29 @@ output "instance_id" {
   value = module.node.instance_id
 }
 
+# 탄력적 IP는 env의 것: 노드를 교체해도 IP가 그대로라 origin 레코드 · Supabase 허용 목록을 안 건드린다
+resource "aws_eip" "node" {
+  domain = "vpc"
+  tags   = { Name = "orbit-dev" }
+}
+
+resource "aws_eip_association" "node" {
+  allocation_id = aws_eip.node.id
+  instance_id   = module.node.instance_id
+  # 처음 apply 때 이 IP는 이미 같은 인스턴스에 붙어 있다 (예전에는 aws_eip.instance로 붙였다)
+  allow_reassociation = true
+}
+
+moved {
+  from = module.node.aws_eip.node
+  to   = aws_eip.node
+}
+
 output "public_ip" {
-  value = module.node.public_ip
+  value = aws_eip.node.public_ip
 }
 
-# k3s etcd 스냅샷 → s3://orbit-etcd-<ACCOUNT_ID>/dev/ 만 읽고 쓰기
-resource "aws_iam_role_policy" "etcd_snapshot" {
-  name = "etcd-snapshot"
-  role = module.node.role_name
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # k3s는 시작할 때 버킷이 있는지 HEAD로 확인한다(prefix 없음) → IfExists로 그 요청도 허용
-        Effect    = "Allow"
-        Action    = ["s3:ListBucket", "s3:GetBucketLocation"]
-        Resource  = "arn:aws:s3:::${local.shared.etcd_bucket}"
-        Condition = { StringLikeIfExists = { "s3:prefix" = ["dev/*", "dev"] } }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "arn:aws:s3:::${local.shared.etcd_bucket}/dev/*"
-      },
-    ]
-  })
-}
-
-# ESO가 노드 역할로 Parameter Store /orbit/dev/* 만 읽는다 (SecureString은 기본 키 aws/ssm이라 KMS 권한 불필요)
+# 노드 역할로 Parameter Store /orbit/dev/* 만 읽는다 (k3s는 ESO, compose는 render-env.sh · sync.sh). (SecureString은 기본 키 aws/ssm이라 KMS 권한 불필요)
 resource "aws_iam_role_policy" "params_read" {
   name = "params-read"
   role = module.node.role_name
