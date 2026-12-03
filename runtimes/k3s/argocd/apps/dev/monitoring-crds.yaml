@@ -13,7 +13,7 @@ spec:
   source:
     repoURL: git@github.com:dino-product/infra.git
     targetRevision: main
-    path: platform/crds
+    path: runtimes/k3s/platform/crds
   destination: { server: https://kubernetes.default.svc }
   syncPolicy:
     automated: { prune: true, selfHeal: true }

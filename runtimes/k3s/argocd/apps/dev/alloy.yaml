@@ -10,7 +10,7 @@ spec:
       targetRevision: 1.14.0
       helm:
         releaseName: alloy
-        valueFiles: [$values/platform/alloy-values.yaml]
+        valueFiles: [$values/runtimes/k3s/platform/alloy-values.yaml]
     - repoURL: git@github.com:dino-product/infra.git
       targetRevision: main
       ref: values

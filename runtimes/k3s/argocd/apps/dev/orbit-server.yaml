@@ -1,4 +1,4 @@
-# orbit-server (dev). 이미지 태그는 charts/orbit-server/values-dev.yaml의 image.tag
+# orbit-server (dev). 이미지 태그는 envs/dev/release.yaml, 앱 설정은 envs/dev/app.yaml
 # server 레포 deploy-dev가 develop 빌드 후 그 태그를 main에 커밋하면 Argo CD가 반영한다
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -8,10 +8,14 @@ spec:
   source:
     repoURL: git@github.com:dino-product/infra.git
     targetRevision: main
-    path: charts/orbit-server
+    path: runtimes/k3s/charts/orbit-server
     helm:
       releaseName: orbit-server
-      valueFiles: [values-dev.yaml]
+      # 뒤 파일이 이긴다. envs/는 차트 밖이지만 같은 레포라 상대 경로로 읽는다
+      valueFiles:
+        - values-dev.yaml
+        - ../../../../envs/dev/app.yaml
+        - ../../../../envs/dev/release.yaml
   destination: { server: https://kubernetes.default.svc, namespace: orbit-dev }
   syncPolicy:
     automated: { prune: true, selfHeal: true }

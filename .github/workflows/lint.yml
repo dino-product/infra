@@ -1,11 +1,11 @@
-# 차트 · 스크립트 검사. 배포는 Argo CD가 main을 보고 한다 (argocd/apps) → 깨진 차트가 main에 올라가면 바로 동기화 실패
+# 차트 · 스크립트 검사. 배포는 Argo CD가 main을 보고 한다 (runtimes/k3s/argocd/apps) → 깨진 차트가 main에 올라가면 바로 동기화 실패
 name: lint
 on:
   push:
     branches: [main]
-    paths: ["charts/**", "scripts/**", ".github/workflows/lint.yml"]
+    paths: ["envs/**", "runtimes/**", "scripts/**", ".github/workflows/lint.yml"]
   pull_request:
-    paths: ["charts/**", "scripts/**", ".github/workflows/lint.yml"]
+    paths: ["envs/**", "runtimes/**", "scripts/**", ".github/workflows/lint.yml"]
 permissions: { contents: read }
 jobs:
   lint:
@@ -15,5 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: 검사
         run: |
-          bash -n scripts/*.sh
-          helm lint charts/orbit-server -f charts/orbit-server/values-dev.yaml
+          # bash -n은 첫 파일만 검사하므로 하나씩 돈다
+          for f in scripts/*.sh runtimes/k3s/scripts/*.sh; do bash -n "$f"; done
+          chart=runtimes/k3s/charts/orbit-server
+          helm lint "$chart" -f "$chart/values-dev.yaml" -f envs/dev/app.yaml -f envs/dev/release.yaml

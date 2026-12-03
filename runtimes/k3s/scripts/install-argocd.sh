@@ -1,10 +1,10 @@
 #!/bin/bash
 # Argo CD를 설치 · 업그레이드하고 루트 앱을 건다 (dev)
 # 로컬에서: AWS_PROFILE=orbit-admin, KUBECONFIG=~/.kube/orbit-dev.yaml (SSM 터널) 상태로 실행
-#   bash scripts/install-argocd.sh
+#   bash runtimes/k3s/scripts/install-argocd.sh
 # 비밀번호 해시는 SSM에서 읽는다 (terraform/envs/dev/argocd.tf). 값 자체는 출력하지 않는다
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.."   # runtimes/k3s
 
 CHART_VERSION=10.11.6
 get() { aws ssm get-parameter --region ap-northeast-2 --with-decryption \

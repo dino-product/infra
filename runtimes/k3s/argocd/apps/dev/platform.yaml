@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: git@github.com:dino-product/infra.git
     targetRevision: main
-    path: platform
+    path: runtimes/k3s/platform
     directory:
       include: "{cluster-secret-store.yaml,grafana-cloud-secret.yaml,argocd-repo-secret.yaml}"
   destination: { server: https://kubernetes.default.svc }
