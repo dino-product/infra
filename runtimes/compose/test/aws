@@ -1,0 +1,25 @@
+#!/bin/bash
+# 검사용 가짜 AWS CLI. render-env.sh · sync.sh가 부르는 명령만 흉내 낸다 (CI · 로컬에서 PATH 앞에 둔다)
+#   FAKE_SSM_JSON: {이름: 값} JSON 파일. 있으면 그 값을 쓰고 없는 이름은 InvalidParameters. 없으면 모든 이름에 가짜 값
+#   FAKE_AWS_LOG: 있으면 받은 인자를 한 줄씩 남긴다
+set -euo pipefail
+[[ -z ${FAKE_AWS_LOG:-} ]] || echo "$*" >> "$FAKE_AWS_LOG"
+case "$1 $2" in
+  "sts get-caller-identity") echo 000000000000 ;;
+  "ssm get-parameter") echo "https://slack.invalid/fake-webhook" ;;
+  "ssm get-parameters")
+    names=()
+    collect=
+    for a in "$@"; do
+      if [[ $a == --names ]]; then collect=1; elif [[ $a == --* ]]; then collect=; elif [[ $collect ]]; then names+=("$a"); fi
+    done
+    ((${#names[@]} <= 10)) || { echo "이름은 10개까지" >&2; exit 255; }
+    jq -n --arg file "${FAKE_SSM_JSON:-}" --slurpfile db <(cat "${FAKE_SSM_JSON:-/dev/null}") '
+      ($db[0] // null) as $db
+      | [$ARGS.positional[] | {n: ., k: (split("/") | last)}]
+      | map(. + {v: (if $db then $db[.k] elif .k == "SWAGGER_HTPASSWD" then "orbit:fake-hash" else "fake-\(.k)" end)})
+      | {Parameters: map(select(.v != null) | {Name: .n, Value: .v}), InvalidParameters: map(select(.v == null) | .n)}
+    ' --args "${names[@]}"
+    ;;
+  *) echo "가짜 aws: 모르는 명령 $1 $2" >&2; exit 255 ;;
+esac

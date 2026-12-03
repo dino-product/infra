@@ -90,8 +90,9 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 ```text
 envs/
   dev/release.yaml dev에 배포할 이미지 태그. server CI가 커밋한다
-  dev/app.yaml     dev 앱 설정: SSM 키 목록 · extraEnv · javaOpts · Spring 프로필 · 캐시 Redis
+  dev/app.yaml     dev 앱 설정: 공개 주소 · SSM 키 목록 · extraEnv · javaOpts · Spring 프로필 · 캐시 Redis
 runtimes/
+  compose/         docker compose 런타임 (runtimes/compose/README.md). 아직 노드에 쓰지 않는다
   k3s/             k3s 런타임 (runtimes/k3s/README.md)
     charts/orbit-server/  앱 차트. values-dev.yaml은 k3s에만 해당하는 값
     argocd/
@@ -108,7 +109,7 @@ terraform/
   modules/media-bucket/  사진 버킷 모듈 (업로드 구역 · 보관 상한 · 삭제는 태그 + 수명 주기)
   modules/web-site/      사무실 웹 모듈 (비공개 S3 + OAC CloudFront + 보안 헤더 + 배포용 OIDC 역할)
 scripts/           런타임과 무관한 공통 스크립트: 비밀 값 등록 · DB 역할
-.github/workflows/lint.yml  차트 · 스크립트 검사
+.github/workflows/lint.yml  차트 · compose · 스크립트 검사
 ```
 
 - `main`에 올라간 `envs/` · `runtimes/k3s/`의 `argocd/apps/` · `charts/` · `platform/`은 Argo CD가 바로 클러스터에 반영한다

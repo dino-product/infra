@@ -1,4 +1,4 @@
-# 차트 · 스크립트 검사. 배포는 Argo CD가 main을 보고 한다 (runtimes/k3s/argocd/apps) → 깨진 차트가 main에 올라가면 바로 동기화 실패
+# 차트 · compose · 스크립트 검사. 배포는 Argo CD가 main을 보고 한다 (runtimes/k3s/argocd/apps) → 깨진 차트가 main에 올라가면 바로 동기화 실패
 name: lint
 on:
   push:
@@ -19,3 +19,15 @@ jobs:
           for f in scripts/*.sh runtimes/k3s/scripts/*.sh; do bash -n "$f"; done
           chart=runtimes/k3s/charts/orbit-server
           helm lint "$chart" -f "$chart/values-dev.yaml" -f envs/dev/app.yaml -f envs/dev/release.yaml
+      - name: compose 검사
+        run: |
+          shellcheck runtimes/compose/bin/*.sh runtimes/compose/test/aws
+          # 가짜 AWS CLI로 render-env를 돌려 env 파일을 만들고, 그 파일로 compose 설정을 검사한다
+          PATH="$PWD/runtimes/compose/test:$PATH" bash runtimes/compose/bin/render-env.sh dev
+          compose=runtimes/compose/docker-compose.yml
+          docker compose -f "$compose" config -q
+          alloy=$(yq '.services.alloy.image' "$compose")
+          dir="$PWD/runtimes/compose/alloy:/etc/alloy:ro"
+          docker run --rm -v "$dir" "$alloy" fmt -t /etc/alloy/config.alloy
+          docker run --rm -e ORBIT_ENV=dev -e GRAFANA_CLOUD_PROM_URL=http://prom.invalid -e GRAFANA_CLOUD_LOKI_URL=http://loki.invalid \
+            -v "$dir" "$alloy" validate /etc/alloy/config.alloy

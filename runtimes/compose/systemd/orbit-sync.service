@@ -1,0 +1,13 @@
+[Unit]
+Description=Orbit: infra main을 당겨 compose로 배포
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/orbit/env
+# docker · ECR 자격 증명 헬퍼가 /root/.docker/config.json을 읽는다
+Environment=HOME=/root
+ExecStart=/bin/bash /opt/orbit/runtimes/compose/bin/sync.sh ${ORBIT_ENV}
+TimeoutStartSec=15min
