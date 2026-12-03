@@ -1,0 +1,199 @@
+// compose 런타임의 Alloy. k3s의 runtimes/k3s/platform/alloy-values.yaml과 같은 지표 · 로그를 같은 라벨로 Grafana Cloud에 보낸다
+// 라벨을 맞추는 이유: terraform/shared의 알림 규칙 · 대시보드를 그대로 쓴다 (cluster · job · namespace · container · pod)
+//   namespace = "orbit-<env>", container = compose 서비스 이름(app, redis …), pod = 컨테이너 이름(orbit-app-1)
+// ORBIT_ENV는 compose가, GRAFANA_CLOUD_*는 .env.alloy가 넣는다
+
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+
+	filter {
+		name   = "label"
+		values = ["com.docker.compose.project=orbit"]
+	}
+}
+
+discovery.relabel "logs" {
+	targets = discovery.docker.containers.targets
+
+	// 수집기 자신의 로그는 보내지 않는다 (Loki 무료 한도). 문제가 생기면 docker compose logs로 본다
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "alloy|node-exporter"
+		action        = "drop"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "pod"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "app"
+		target_label  = "app"
+		replacement   = "orbit-server"
+	}
+
+	rule {
+		target_label = "namespace"
+		replacement  = "orbit-" + sys.env("ORBIT_ENV")
+	}
+}
+
+loki.source.docker "containers" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.logs.output
+	forward_to = [loki.process.mask.receiver]
+}
+
+// 로그는 국외(도쿄)에 저장된다 → 보내기 전에 개인정보 · 자격 증명을 가린다 (괄호 안만 바뀐다)
+// 가림 규칙 4개는 k3s의 alloy-values.yaml과 같다. 한쪽을 고치면 다른 쪽도 고친다
+loki.process "mask" {
+	forward_to = [loki.write.cloud.receiver]
+
+	stage.replace {
+		expression = `([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})`
+		replace    = "<email>"
+	}
+
+	stage.replace {
+		expression = `\b(01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4})\b`
+		replace    = "<phone>"
+	}
+
+	stage.replace {
+		expression = `(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)`
+		replace    = "<jwt>"
+	}
+
+	stage.replace {
+		expression = `(?i)bearer\s+([A-Za-z0-9._~+/=-]+)`
+		replace    = "<token>"
+	}
+}
+
+loki.write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+	external_labels = {cluster = "orbit-" + sys.env("ORBIT_ENV"), env = sys.env("ORBIT_ENV")}
+}
+
+// 앱: 관리 포트 9090. job · pod는 알림 규칙이 쓰는 이름
+prometheus.scrape "orbit_server" {
+	targets = [{
+		"__address__" = "app:9090",
+		"namespace"   = "orbit-" + sys.env("ORBIT_ENV"),
+		"pod"         = "orbit-app-1",
+		"container"   = "app",
+	}]
+	job_name        = "orbit-server"
+	metrics_path    = "/actuator/prometheus"
+	scrape_interval = "60s"
+	scrape_timeout  = "10s"
+	forward_to      = [prometheus.relabel.keep.receiver]
+}
+
+prometheus.scrape "node" {
+	targets         = [{"__address__" = "host.docker.internal:9100"}]
+	job_name        = "node-exporter"
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.keep.receiver]
+}
+
+// 컨테이너 지표 (k3s의 kubelet cAdvisor 대신)
+prometheus.exporter.cadvisor "containers" {
+	docker_host      = "unix:///var/run/docker.sock"
+	storage_duration = "5m"
+}
+
+prometheus.scrape "cadvisor" {
+	targets         = prometheus.exporter.cadvisor.containers.targets
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.cadvisor.receiver]
+}
+
+prometheus.relabel "cadvisor" {
+	forward_to = [prometheus.relabel.keep.receiver]
+
+	// 안 쓰는 지표는 버린다 (k3s 쪽 규칙과 같다)
+	rule {
+		source_labels = ["__name__"]
+		regex         = "container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)|container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)|container_memory_(mapped_file|swap)|container_(file_descriptors|tasks_state|threads_max)|container_spec.*"
+		action        = "drop"
+	}
+	// compose 컨테이너의 지표만 남긴다 (호스트 cgroup 계층은 버린다)
+	rule {
+		source_labels = ["container_label_com_docker_compose_service"]
+		regex         = ".+"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["container_label_com_docker_compose_service"]
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["name"]
+		target_label  = "pod"
+	}
+
+	rule {
+		target_label = "namespace"
+		replacement  = "orbit-" + sys.env("ORBIT_ENV")
+	}
+	// exporter가 붙이는 job="integrations/cadvisor"를 짧게
+	rule {
+		target_label = "job"
+		replacement  = "cadvisor"
+	}
+	// Docker 라벨 · 컨테이너 ID는 시계열만 늘린다
+	rule {
+		regex  = "container_label_.*|id|image|name"
+		action = "labeldrop"
+	}
+}
+
+// 보낼 지표만 남긴다: 앱은 전부, 나머지는 알림 · 대시보드에 쓰는 것만 (무료 한도)
+prometheus.relabel "keep" {
+	forward_to = [prometheus.remote_write.cloud.receiver]
+
+	// Docker의 가상 인터페이스는 버린다: 대시보드가 인터페이스를 합산해 같은 트래픽이 두 번 세지고, veth는 컨테이너를 만들 때마다 이름이 바뀐다
+	rule {
+		source_labels = ["__name__", "device"]
+		separator     = ";"
+		regex         = "node_network_.*;(veth.*|br-.*|docker.*)"
+		action        = "drop"
+	}
+
+	rule {
+		source_labels = ["job", "__name__"]
+		separator     = ";"
+		action        = "keep"
+		regex         = "orbit-server;.*|[^;]*;(up|node_memory_(MemAvailable|MemTotal|SwapTotal|SwapFree)_bytes|node_filesystem_(avail|size)_bytes|node_cpu_seconds_total|node_load(1|5|15)|node_network_(receive|transmit)_bytes_total|node_disk_(read|written)_bytes_total|node_disk_io_time_seconds_total|node_vmstat_oom_kill|node_pressure_(cpu|memory|io)_waiting_seconds_total|container_cpu_usage_seconds_total|container_cpu_cfs_(periods|throttled_periods)_total|container_memory_(working_set_bytes|rss)|container_network_(receive|transmit)_bytes_total)"
+	}
+}
+
+prometheus.remote_write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_PROM_USER")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+	external_labels = {cluster = "orbit-" + sys.env("ORBIT_ENV"), env = sys.env("ORBIT_ENV")}
+}

@@ -1,0 +1,6 @@
+# bin/render-env.sh가 노드에서 만드는 파일. 비밀 값이 들어 있다
+.env
+.env.app
+.env.alloy
+swagger-htpasswd
+.render.*/

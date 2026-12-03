@@ -1,6 +1,5 @@
 # k3s 런타임의 dev 값. 앱 설정은 envs/dev/app.yaml, 이미지 태그는 envs/dev/release.yaml
 # dev 노드(4GB)는 Argo CD까지 올라가 여유 메모리가 20% 안팎 → 배포 때 Pod 2개를 띄우지 않고 이전 Pod를 먼저 내린다 (1~2분 끊김)
 rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
-host: dev-api.orbi-t.com
 serviceMonitor: { enabled: true }   # 12-4. /actuator/prometheus 무인증 공개(server HM-339) 전에는 타깃이 401로 DOWN
 swaggerAuth: { enabled: true }      # dev는 Swagger가 켜져 있다 → 기본 인증 (사용자 orbit, /orbit/dev/SWAGGER_PASSWORD)

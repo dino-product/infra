@@ -1,7 +1,10 @@
 # dev 앱 설정: 어느 런타임(runtimes/*)에서 띄워도 같은 값. 키 이름은 Helm values와 같다
 # k3s: Argo CD가 차트 values-dev.yaml 뒤에 valueFiles로 읽는다 (runtimes/k3s/argocd/apps/dev/orbit-server.yaml)
+# compose: runtimes/compose/bin/render-env.sh가 yq로 읽는다
 # 이미지 태그는 release.yaml에 따로 둔다
 env: dev
+# API 공개 주소. k3s 차트는 forwarded-https 미들웨어를 켜는 데, compose는 traefik 라우트의 Host에 쓴다
+host: dev-api.orbi-t.com
 # server의 dev 프로필(HM-351): 배포 공통(deployed) + Swagger 켬 · 앱 로그 DEBUG · 임시 어댑터 허용
 # 그래서 Swagger · 로그 · 지표 environment 태그를 환경 변수로 덮어쓰지 않는다
 springProfile: dev
