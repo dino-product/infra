@@ -10,7 +10,7 @@ spec:
       targetRevision: 4.60.1
       helm:
         releaseName: node-exporter
-        valueFiles: [$values/platform/node-exporter-values.yaml]
+        valueFiles: [$values/runtimes/k3s/platform/node-exporter-values.yaml]
     - repoURL: git@github.com:dino-product/infra.git
       targetRevision: main
       ref: values

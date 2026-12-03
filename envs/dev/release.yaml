@@ -1,0 +1,4 @@
+image: { tag: e6c6f91d9142ab6f92419cf3468fc2d211f720d5 }
+# dev에 배포할 이미지. 런타임(runtimes/*)과 무관하게 이 파일이 원본이다
+# server 레포 deploy-dev가 develop 빌드 후 위 줄의 태그를 커밋으로 바꾼다 (직접 고치지 않는다)
+# 설명은 이 아래에 둔다: 파일 맨 위에 주석을 두면 yq가 줄 번호를 어긋나게 세어 deploy-dev가 실패한다

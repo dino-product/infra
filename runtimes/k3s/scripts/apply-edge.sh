@@ -1,12 +1,12 @@
 #!/bin/bash
 # 공개 주소 라우트(platform/edge-<env>.yaml)에 비밀 헤더 값을 채워 적용한다
 # 로컬에서: AWS_PROFILE=orbit-admin, KUBECONFIG=~/.kube/orbit-dev.yaml (SSM 터널) 상태로 실행
-#   bash scripts/apply-edge.sh dev
+#   bash runtimes/k3s/scripts/apply-edge.sh dev
 # ORIGIN_VERIFY가 바뀌거나 공개 주소를 더할 때만 다시 돌린다
 set -euo pipefail
 
 ENV=${1:?"dev 또는 prod를 인자로 주세요"}
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.."   # runtimes/k3s
 
 OV=$(aws ssm get-parameter --region ap-northeast-2 --with-decryption \
   --name "/orbit/${ENV}/ORIGIN_VERIFY" --query Parameter.Value --output text)
