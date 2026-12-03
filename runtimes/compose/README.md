@@ -79,6 +79,7 @@ sudo systemctl stop orbit-sync.timer        # 자동 배포 잠시 멈추기 (�
 | 패널 "재시작 (24시간)" · "배포 이상 앱" | `or vector(0)` 때문에 **항상 0(초록)** 으로 보인다. 믿지 않는다 |
 | 패널 "재시작 (1시간 단위)" · "Argo CD 앱" · "문제 있는 컨테이너" | 비어 있다 |
 | 패널 "컨테이너 메모리 vs 한도" · "CPU vs 한도" | 사용량은 나오고 한도선(kube_pod_container_resource_limits)이 없다 |
-| 패널 "네트워크" | 비어 있다. node-exporter가 내부 네트워크에 있어 호스트 인터페이스를 못 본다 → `node_network_*`는 보내지 않는다 |
 
 kubelet · etcd 지표도 없다.
+
+node-exporter는 호스트 네트워크(`:9100`)를 쓰고 Alloy가 `host.docker.internal`(host-gateway)로 긁는다. 노드 보안 그룹이 80만 받으므로 밖에서는 닿지 않는다. **보안 그룹에 포트를 더 열 때 9100이 포함되지 않게 한다.** Docker 가상 인터페이스(`veth` · `br-` · `docker0`)의 네트워크 지표는 보내지 않는다.

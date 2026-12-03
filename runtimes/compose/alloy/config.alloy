@@ -106,7 +106,7 @@ prometheus.scrape "orbit_server" {
 }
 
 prometheus.scrape "node" {
-	targets         = [{"__address__" = "node-exporter:9100"}]
+	targets         = [{"__address__" = "host.docker.internal:9100"}]
 	job_name        = "node-exporter"
 	scrape_interval = "60s"
 	forward_to      = [prometheus.relabel.keep.receiver]
@@ -167,15 +167,22 @@ prometheus.relabel "cadvisor" {
 }
 
 // 보낼 지표만 남긴다: 앱은 전부, 나머지는 알림 · 대시보드에 쓰는 것만 (무료 한도)
-// node_network_*는 뺀다: node-exporter가 compose 내부 네트워크에 있어 호스트가 아니라 자기 컨테이너 인터페이스가 잡힌다
 prometheus.relabel "keep" {
 	forward_to = [prometheus.remote_write.cloud.receiver]
+
+	// Docker의 가상 인터페이스는 버린다: 대시보드가 인터페이스를 합산해 같은 트래픽이 두 번 세지고, veth는 컨테이너를 만들 때마다 이름이 바뀐다
+	rule {
+		source_labels = ["__name__", "device"]
+		separator     = ";"
+		regex         = "node_network_.*;(veth.*|br-.*|docker.*)"
+		action        = "drop"
+	}
 
 	rule {
 		source_labels = ["job", "__name__"]
 		separator     = ";"
 		action        = "keep"
-		regex         = "orbit-server;.*|[^;]*;(up|node_memory_(MemAvailable|MemTotal|SwapTotal|SwapFree)_bytes|node_filesystem_(avail|size)_bytes|node_cpu_seconds_total|node_load(1|5|15)|node_disk_(read|written)_bytes_total|node_disk_io_time_seconds_total|node_vmstat_oom_kill|node_pressure_(cpu|memory|io)_waiting_seconds_total|container_cpu_usage_seconds_total|container_cpu_cfs_(periods|throttled_periods)_total|container_memory_(working_set_bytes|rss)|container_network_(receive|transmit)_bytes_total)"
+		regex         = "orbit-server;.*|[^;]*;(up|node_memory_(MemAvailable|MemTotal|SwapTotal|SwapFree)_bytes|node_filesystem_(avail|size)_bytes|node_cpu_seconds_total|node_load(1|5|15)|node_network_(receive|transmit)_bytes_total|node_disk_(read|written)_bytes_total|node_disk_io_time_seconds_total|node_vmstat_oom_kill|node_pressure_(cpu|memory|io)_waiting_seconds_total|container_cpu_usage_seconds_total|container_cpu_cfs_(periods|throttled_periods)_total|container_memory_(working_set_bytes|rss)|container_network_(receive|transmit)_bytes_total)"
 	}
 }
 
