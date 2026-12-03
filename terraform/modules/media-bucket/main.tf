@@ -5,7 +5,7 @@
 #   - 서버는 객체를 지우지 않는다. 태그 status=expired만 붙이면 아래 수명 주기 규칙이 1일 뒤 지운다
 #     → 노드 역할(Pod가 IMDSv2로 함께 씀)에 DeleteObject 권한을 주지 않는다
 #   - Pod 환경 변수 MEDIA_BUCKET · MEDIA_REGION · MEDIA_RETENTION_MAX_DAYS 는 아래 SSM 파라미터에서 온다
-#     → charts/orbit-server ExternalSecret(tfParamKeys, Argo CD가 main을 동기화) → ESO가 Secret orbit-server-env로 → Pod envFrom
+#     → envs/<env>/app.yaml tfParamKeys → k3s: ExternalSecret(Argo CD가 main을 동기화) → Pod envFrom · compose: render-env.sh → .env.app
 
 variable "env" { type = string }
 

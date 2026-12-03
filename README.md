@@ -92,7 +92,7 @@ envs/
   dev/release.yaml dev에 배포할 이미지 태그. server CI가 커밋한다
   dev/app.yaml     dev 앱 설정: 공개 주소 · SSM 키 목록 · extraEnv · javaOpts · Spring 프로필 · 캐시 Redis
 runtimes/
-  compose/         docker compose 런타임 (runtimes/compose/README.md). 아직 노드에 쓰지 않는다
+  compose/         docker compose 런타임 (runtimes/compose/README.md). terraform runtime = "compose"일 때 쓴다 (지금 dev는 k3s)
   k3s/             k3s 런타임 (runtimes/k3s/README.md)
     charts/orbit-server/  앱 차트. values-dev.yaml은 k3s에만 해당하는 값
     argocd/
@@ -103,7 +103,7 @@ runtimes/
     scripts/           k3s · Argo CD 설치, 공개 라우트 적용
 terraform/
   shared/          계정 공통: VPC · ECR · DNS · 인증서 · SSO · Grafana Cloud
-  envs/dev/        dev 노드 · CloudFront · IAM · Argo CD 비밀 값 · 사무실 웹(web.tf)
+  envs/dev/        dev 노드(runtime = k3s | compose, terraform.tfvars) · CloudFront · IAM · Argo CD 비밀 값 · 사무실 웹(web.tf)
   envs/prod/       prod 준비 코드 (노드 · 클러스터 없음) · 사무실 웹(web.tf, 배포는 꺼 둠)
   modules/node/    EC2 노드 모듈
   modules/media-bucket/  사진 버킷 모듈 (업로드 구역 · 보관 상한 · 삭제는 태그 + 수명 주기)

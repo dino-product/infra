@@ -16,7 +16,7 @@ resource "aws_route53_record" "origin" {
   name    = "origin-dev.orbi-t.com"
   type    = "A"
   ttl     = 300
-  records = [module.node.public_ip]
+  records = [aws_eip.node.public_ip]
 }
 
 resource "random_password" "origin_verify" {

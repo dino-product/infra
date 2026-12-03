@@ -38,7 +38,7 @@ resource "grafana_cloud_access_policy_token" "alloy_dev" {
   name             = "alloy-dev"
 }
 
-# ESO가 /orbit/dev/*를 읽어 Alloy용 Secret으로 만든다 (ExternalSecret은 platform/)
+# ESO가 /orbit/dev/*를 읽어 Alloy용 Secret으로 만든다 (ExternalSecret은 runtimes/k3s/platform/)
 # 주소 · 사용자 ID는 비밀이 아니지만 Alloy가 한 Secret에서 읽도록 같은 경로에 둔다
 locals {
   grafana_cloud_dev_params = {
