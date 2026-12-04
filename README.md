@@ -1,13 +1,15 @@
 # Orbit infra
 
-Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))를 띄우는 인프라 코드. Terraform · 환경별 앱 정의(`envs/`) · k3s 런타임(`runtimes/k3s/`: Helm 차트 · Argo CD 앱 정의)이 여기 있다.
+Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))를 띄우는 인프라 코드. Terraform · 환경별 앱 정의(`envs/`) · 런타임(`runtimes/`: 지금 쓰는 docker compose, 보존해 둔 k3s)이 여기 있다.
 
-> **EC2 한 대 위 k3s 단일 노드에 dev를 띄우고, 관측은 Grafana Cloud, 배포는 Argo CD에 맡긴다.**
+> **EC2 한 대 위 docker compose로 dev를 띄우고, 관측은 Grafana Cloud, 배포는 노드가 이 레포를 당겨서 한다.**
 >
 > - **요청**: CloudFront(TLS) → 노드(Traefik) → orbit-server → Supabase(PostgreSQL) · Redis
-> - **배포**: develop 머지 → 이미지 ECR push → 이 레포에 태그 커밋 → Argo CD 자동 동기화
+> - **배포**: develop 머지 → 이미지 ECR push → 이 레포에 태그 커밋 → 노드의 타이머가 1분 안에 당겨 배포
 > - **관측**: Alloy가 지표 · 로그를 Grafana Cloud로 보내고, 알림은 Slack으로
-> - **비용**: dev 월 약 $39. prod는 아직 없음
+> - **비용**: dev 월 약 $22. prod는 아직 없음
+>
+> 2026-12-04에 k3s + Argo CD에서 옮겼다(지원금 종료에 따른 비용 절감). k3s 구성은 `runtimes/k3s/`에 남아 있고 Terraform `runtime` 값으로 되돌린다.
 
 접속 방법 · 권한 · 운영 절차 · 알림 대응은 팀 내부 문서에 있다.
 
@@ -17,22 +19,25 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 | --- | --- |
 | 클라우드 | AWS 서울 리전: EC2 (Graviton t4g), CloudFront, Route 53, ECR, S3, Parameter Store, IAM Identity Center |
 | DB | Supabase PostgreSQL 17 (서울 리전, 무료 Nano). 세션 풀러로 접속 |
-| 오케스트레이션 | k3s (단일 노드), Helm |
-| 배포 | GitHub Actions (OIDC), Argo CD (App of Apps) |
-| 비밀 값 | Parameter Store + External Secrets Operator |
+| 실행 | Docker Compose (EC2 한 대). k3s · Helm 구성은 보존 |
+| 배포 | GitHub Actions (OIDC), 노드의 pull 배포 (systemd 타이머 + `sync.sh`) |
+| 비밀 값 | Parameter Store → 배포 때 노드에서 env 파일로 |
 | 관측 | Grafana Alloy, Grafana Cloud (Prometheus · Loki · Alerting), Slack |
 | IaC | Terraform (S3 state) |
 
 ## 아키텍처
 
+<details>
+<summary><b>전체 구조 (k3s 런타임 때)</b></summary>
+
 ![전체 구조](docs/architecture/overview.png)
 
-흐름별 그림의 번호는 그림 아래 목록 순서다.
+</details>
+
+> 그림은 k3s 런타임 때의 것이다. 지금(compose)의 흐름은 각 목록을 따른다. 웹 배포 흐름은 런타임과 무관하다.
 
 <details>
 <summary><b>요청 흐름</b>: 앱 · 웹 → CloudFront → 노드(Traefik) → orbit-server</summary>
-
-![요청 흐름](docs/architecture/request-flow.png)
 
 1. **API 도메인**: Route 53 별칭 레코드 → CloudFront
 2. **CloudFront**: TLS 종료, 캐시 없음, 원본 확인용 헤더를 붙여 노드로
@@ -43,18 +48,16 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 </details>
 
 <details>
-<summary><b>배포 흐름</b>: develop 머지 → 이미지 → 이 레포에 태그 커밋 → Argo CD 동기화</summary>
-
-![배포 흐름](docs/architecture/deploy-flow.png)
+<summary><b>배포 흐름</b>: develop 머지 → 이미지 → 이 레포에 태그 커밋 → 노드가 당겨서 배포</summary>
 
 1. **develop 머지**: server 레포 배포 워크플로 시작
 2. **빌드**: OIDC로 AWS 역할을 받아 arm64 이미지를 ECR에 커밋 SHA 태그로 push
 3. **태그 커밋**: 이 레포 `envs/dev/release.yaml`의 `image.tag`를 바꿔 커밋
-4. **Argo CD 감지**: GitHub 웹훅으로 바로 알고 차트를 렌더링 (웹훅이 실패해도 3분마다 확인)
-5. **동기화**: 바뀐 Deployment를 클러스터에 적용
-6. **Secret 준비**: External Secrets가 Parameter Store 값으로 Secret을 만든다
-7. **이미지 받기**: kubelet이 노드 역할로 ECR에서 pull
-8. **기동**: Flyway 마이그레이션 → readiness → 트래픽 수신
+4. **감지**: 노드의 `orbit-sync.timer`가 1분마다 main을 받아 `envs/dev/` · `runtimes/compose/`가 바뀌었는지 본다
+5. **설정 만들기**: `render-env.sh`가 앱 정의와 Parameter Store 값으로 env 파일을 만든다
+6. **이미지 받기**: 노드 역할로 ECR에서 pull
+7. **교체**: `docker compose up` → Flyway 마이그레이션 → readiness → 트래픽 수신 (교체하는 동안 잠시 끊긴다)
+8. **결과**: 성공 · 실패를 Slack으로. 180초 안에 정상이 안 되면 마지막 성공 이미지로 되돌린다
 
 </details>
 
@@ -74,12 +77,10 @@ Orbit 백엔드([dino-product/server](https://github.com/dino-product/server))�
 <details>
 <summary><b>관측 흐름</b>: Alloy → Grafana Cloud → Slack</summary>
 
-![관측 흐름](docs/architecture/observe-flow.png)
-
-1. **지표 수집**: Alloy가 ServiceMonitor를 따라 60초마다 앱 · kube-state-metrics · node-exporter · cAdvisor를 긁는다
-2. **로그 수집**: Kubernetes API로 Pod 로그를 읽고(kube-system · monitoring 제외), 이메일 · 전화번호 · 토큰은 보내기 전에 가린다
-3. **전송**: 지표(원격 쓰기)와 로그를 Grafana Cloud로. 무료 한도 안 (약 850 시계열)
-4. **알림**: 다운 · 5xx(503 제외) · p95 · 메모리 · 디스크 · Argo CD 앱 상태 · 실시간(SSE) · 포화 징후(OOM · DB 커넥션 대기 · 노드 CPU · 의도한 거절 503) 규칙 → Slack. 다운 규칙은 지표가 끊겨도 울린다 (노드가 죽으면 Alloy도 같이 죽기 때문)
+1. **지표 수집**: Alloy가 60초마다 앱 · node-exporter · 내장 cAdvisor를 긁는다
+2. **로그 수집**: Docker 소켓으로 컨테이너 로그를 읽고(수집기 자신 제외), 이메일 · 전화번호 · 토큰은 보내기 전에 가린다
+3. **전송**: 지표(원격 쓰기)와 로그를 Grafana Cloud로. 무료 한도 안
+4. **알림**: 다운 · 5xx(503 제외) · p95 · 메모리 · 디스크 · 실시간(SSE) · 포화 징후(OOM · DB 커넥션 대기 · 노드 CPU · 의도한 거절 503) 규칙 → Slack. 다운 규칙은 지표가 끊겨도 울린다 (노드가 죽으면 Alloy도 같이 죽기 때문). 쿠버네티스 · Argo CD 기반 규칙과 패널은 값이 없다 (runtimes/compose/README.md)
 
 </details>
 
@@ -92,8 +93,8 @@ envs/
   dev/release.yaml dev에 배포할 이미지 태그. server CI가 커밋한다
   dev/app.yaml     dev 앱 설정: 공개 주소 · SSM 키 목록 · extraEnv · javaOpts · Spring 프로필 · 캐시 Redis
 runtimes/
-  compose/         docker compose 런타임 (runtimes/compose/README.md). terraform runtime = "compose"일 때 쓴다 (지금 dev는 k3s)
-  k3s/             k3s 런타임 (runtimes/k3s/README.md)
+  compose/         docker compose 런타임 (runtimes/compose/README.md). 지금 dev
+  k3s/             k3s 런타임 (runtimes/k3s/README.md). 지금은 쓰지 않고 보존
     charts/orbit-server/  앱 차트. values-dev.yaml은 k3s에만 해당하는 값
     argocd/
       values.yaml      Argo CD 설치 값
@@ -112,20 +113,18 @@ scripts/           런타임과 무관한 공통 스크립트: 비밀 값 등록
 .github/workflows/lint.yml  차트 · compose · 스크립트 검사
 ```
 
-- `main`에 올라간 `envs/` · `runtimes/k3s/`의 `argocd/apps/` · `charts/` · `platform/`은 Argo CD가 바로 클러스터에 반영한다
+- `main`에 올라간 `envs/dev/` · `runtimes/compose/`는 dev 노드가 1분 안에 반영한다
 - `terraform/`은 사람이 `plan` · `apply`로 적용한다
 
 ## 설계 결정
 
 | 영역 | 선택 | 대안과 고르지 않은 이유 |
 | --- | --- | --- |
-| 컴퓨팅 | EC2 한 대(t4g.medium) 위 k3s 단일 노드 | EKS (컨트롤 플레인만 월 약 $73), ECS Fargate (Kubernetes 직접 운영 학습 목표와 안 맞음), EC2 + Compose (자동 복구 · 선언적 관리 약함) |
+| 컴퓨팅 | EC2 한 대(t4g.small) 위 docker compose (2026-12-04) | k3s 단일 노드 (2026-12-04까지 사용. 자동 복구 · 선언적 관리는 낫지만 k3s · etcd · Argo CD가 메모리를 써 4GiB가 필요), EKS (컨트롤 플레인만 월 약 $73), ECS Fargate |
 | 진입점 | CloudFront + 탄력적 IP + Traefik | ALB (고정비 월 약 $20), 노드 직접 공개 (TLS · 엣지 보호 없음) |
 | DB | Supabase 무료 프로젝트 (PostgreSQL 17). 세션 풀러(IPv4, 5432)로 접속하고, dev 노드 IP에서 오는 접속만 받는다. Data API는 끈다 (2026-11-30 RDS에서 옮김) | RDS db.t4g.micro (월 약 $21, 2026-11-30까지 사용), 클러스터 안 PostgreSQL (백업 직접 운영). Supabase 직접 연결은 IPv6 전용이라 VPC(IPv4)에서 못 쓰고, 트랜잭션 풀러(6543)는 JPA · Flyway의 세션 상태와 안 맞는다 |
 | 관측 | Grafana Cloud 무료 + Alloy + exporter 2개 | 클러스터 안 Prometheus · Grafana · Loki (노드 메모리 약 1.2GiB), 모니터링 전용 노드 (월 $15), CloudWatch (수집량 과금, 월 약 $190 추정). kube-prometheus-stack 차트는 CRD 10개 · 렌더링 부담이 커서 exporter만 따로 설치 (2026-10-28) |
-| 배포 | Argo CD (pull) + CI가 이 레포에 태그 커밋 | Actions → SSM → helm (클러스터가 Git과 어긋나도 모름), Argo CD Image Updater (Pod 추가, 배포 이력이 Git에 안 남음) |
-
-관측을 Grafana Cloud로 옮기면서 노드 여유 메모리가 23%에서 47%로 늘었고, 그 여유로 Argo CD를 올렸다.
+| 배포 | 노드의 pull 배포(타이머) + CI가 이 레포에 태그 커밋 | Actions → SSM으로 밀어 넣기 (노드가 Git과 어긋나도 모름), Argo CD (k3s 때 사용. compose에는 해당 없음) |
 
 ## 비용과 용량
 
@@ -133,19 +132,27 @@ dev 기준, 서울 리전 온디맨드 월 730시간.
 
 | 구성 요소 | 사양 | 월 비용 |
 | --- | --- | --- |
-| EC2 | t4g.medium · 2 vCPU · 4GiB | $30.4 |
-| EBS | gp3 40GB | $3.6 |
+| EC2 | t4g.small · 2 vCPU · 2GiB | $15.2 |
+| EBS | gp3 20GB | $1.8 |
 | 공인 IPv4 | 1개 | $3.6 |
 | DB (Supabase) | 무료 플랜 · Nano · PostgreSQL 17 | $0 |
 | 기타 | Route 53 · ECR · S3 | 약 $0.9 |
 | CloudFront · Grafana Cloud | 무료 범위 | $0 |
-| **합계** | | **약 $39** |
+| **합계** | | **약 $22** |
 
-노드 메모리 (3.8GiB, 2026-10-28 실측): k3s server 약 1.3GB, 앱 약 430Mi(부하 때 768Mi 한도까지), Argo CD 약 520Mi(컨트롤러 414Mi), Alloy 약 115Mi, 나머지 시스템 Pod 약 300Mi. 여유 약 19%.
+노드 메모리는 2GiB + 스왑 2GiB다. 컨테이너 한도 합은 약 1.27GiB(앱 768Mi · Alloy 256Mi · Redis 64Mi × 2 · Traefik 96Mi · node-exporter 48Mi). 실측값은 아래와 같다.
 
-노드 예약(`runtimes/k3s/scripts/install-k3s.sh` kubelet-arg): kube-reserved 1Gi + system-reserved 256Mi + 축출 기준 200Mi → Pod용 메모리 약 2.3GiB, pods cgroup 한도 약 2.5GiB. Pod 전체가 k3s · etcd 메모리를 밀어내지 못하고, 요청 합이 2.3GiB를 넘으면 스케줄되지 않는다 (prod를 같은 노드에 올릴 때 걸린다).
+| 2026-12-04 전환 직후 실측 (부하 없음) | 배포 직후 | 약 17분 뒤 |
+| --- | --- | --- |
+| 노드 available | 765Mi | 694Mi |
+| 스왑 사용 | 49Mi | 47Mi |
+| app | 434Mi | 465Mi |
+| alloy | 237Mi | 200Mi |
+| traefik · redis · redis-cache · node-exporter 합 | 약 49Mi | 약 50Mi |
 
-**앱 Pod 한도(768Mi)는 올리지 않는다.** 올리면 부하 때 노드 여유가 사라져 "Pod 재시작"이 "노드 위험"이 된다. 대신 한도 안에서 힙 비율 · 스레드 수를 조정하고(`envs/dev/app.yaml` javaOpts), 넘치는 요청은 앱이 거절한다(server 레포).
+OOM은 없었다. Alloy는 시작 직후 한도(256Mi)에 가까웠다. 부하를 건 측정은 compose에서 아직 하지 않았다.
+
+**앱 컨테이너 한도(768Mi)는 올리지 않는다.** 올리면 부하 때 노드 여유가 사라져 "앱 재시작"이 "노드 위험"이 된다. 대신 한도 안에서 힙 비율 · 스레드 수를 조정하고(`envs/dev/app.yaml` javaOpts), 넘치는 요청은 앱이 거절한다(server 레포).
 
 ## 보안 원칙
 
